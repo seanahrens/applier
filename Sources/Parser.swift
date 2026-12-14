@@ -386,3 +386,55 @@ enum Parser {
         return doc
     }
 }
+
+// MARK: - Text for printing
+
+extension Parser {
+    /// The document without the template marker line or the template's "---" header at the top.
+    static func printable(_ text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        if TemplateMarker.find(in: text) != nil, !lines.isEmpty { lines.removeFirst() }
+        if let start = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+           lines[start].trimmingCharacters(in: .whitespaces) == "---",
+           let end = lines[(start + 1)...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) {
+            lines.removeSubrange(start...end)
+        }
+        while let f = lines.first, f.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Removes draft text (?? … ?? and !! … !!), the same blocks the counter treats as drafts:
+    /// a line in an answer starting with the marker begins one, and it runs to a line ending
+    /// with the same marker, or to the end of the answer. Counts then cover only what's printed.
+    static func withoutDrafts(_ text: String, mode: Int) -> String {
+        let parsed = parse(text, mode: mode)
+        let ns = text as NSString
+        var drop: [NSRange] = []
+        for s in parsed.sections {
+            var open: String?
+            var location = NSMaxRange(ns.lineRange(for: NSRange(location: s.headingRange.location, length: 0)))
+            let end = NSMaxRange(s.span)
+            while location < end {
+                let full = ns.lineRange(for: NSRange(location: location, length: 0))
+                location = NSMaxRange(full)
+                // Subheadings aren't part of the answer: kept, and they don't end a draft.
+                if parsed.headings.contains(where: { $0.lineRange.location == full.location }) { continue }
+                let line = ns.substring(with: full).trimmingCharacters(in: .whitespacesAndNewlines)
+                var rest = Substring(line)
+                if open == nil {
+                    guard let (m, _) = draftMarkers.first(where: { line.hasPrefix($0.0) }) else { continue }
+                    open = m
+                    rest = rest.dropFirst(m.count)
+                }
+                drop.append(full)
+                if let m = open, rest.hasSuffix(m) { open = nil }
+            }
+        }
+        let out = NSMutableString(string: text)
+        for r in drop.reversed() { out.replaceCharacters(in: r, with: "") }
+        // Don't leave tall gaps where drafts were.
+        var result = out as String
+        while result.contains("\n\n\n") { result = result.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
+        return result
+    }
+}

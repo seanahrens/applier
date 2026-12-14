@@ -138,3 +138,28 @@ check(Parser.documentTitle("Notes\n---\n") == "Notes", "a later --- isn't a head
 let hdr = Parser.frontmatter("<!-- applier-template: p/t v1 -->\n\n---\nname: X: Y\napplication: https://a.org/f\ngenerated: 2026-12-10\n---\nTitle\n")
 check(hdr["name"] == "X: Y" && hdr["application"] == "https://a.org/f" && hdr["generated"] == "2026-12-10", "links header read")
 check(Parser.frontmatter("Title\n---\na: b\n---\n").isEmpty && Parser.frontmatter("---\na: b\n").isEmpty, "no header unless at top and closed")
+
+// Printing: the template marker and "---" header are left out; drafts optionally.
+let printDoc = """
+<!-- applier-template: x/y v1 -->
+---
+name: X
+---
+
+# Why us? (500 chars)
+Final answer.
+?? maybe add
+this too ??
+## guidance
+!! rough note
+# Next (10 words)
+!! all draft !!
+"""
+let pClean = Parser.printable(printDoc)
+check(pClean.hasPrefix("# Why us?"), "printable drops marker and header")
+let noDrafts = Parser.withoutDrafts(pClean, mode: 0)
+check(noDrafts.contains("Final answer.") && !noDrafts.contains("maybe add") && !noDrafts.contains("this too"), "review block removed")
+check(noDrafts.contains("## guidance") && !noDrafts.contains("rough note"), "subheading kept, wip removed")
+check(noDrafts.contains("# Next") && !noDrafts.contains("all draft"), "single-line draft removed")
+check(Parser.parse(noDrafts, mode: 0).sections[0].chars == 13, "counts cover only final text")
+check(Parser.withoutDrafts("# Q\nNo drafts here.\n", mode: 0) == "# Q\nNo drafts here.\n", "no drafts: unchanged")

@@ -180,6 +180,7 @@ struct ApplierApp: App {
         .commands {
             HistoryCommands()
             CommandGroup(after: .saveItem) { SaveAsTemplateMenuItem() }
+            CommandGroup(replacing: .printItem) { PrintMenuItem() }
             CommandGroup(after: .appInfo) { CheckForUpdatesMenuItem() }
             CommandGroup(replacing: .help) {
                 HelpMenuItem()
