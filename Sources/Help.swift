@@ -4,6 +4,7 @@ import SwiftUI
 struct HelpView: View {
     enum Topic: String, CaseIterable, Identifiable {
         case basics = "Questions & answers"
+        case editing = "Lists & finding text"
         case limits = "Character & word limits"
         case status = "Marking progress"
         case sidebar = "The side panel"
@@ -14,6 +15,7 @@ struct HelpView: View {
         var icon: String {
             switch self {
             case .basics: return "number"
+            case .editing: return "list.bullet"
             case .limits: return "textformat.characters"
             case .status: return "checkmark.circle"
             case .sidebar: return "sidebar.right"
@@ -63,6 +65,25 @@ struct HelpView: View {
             bullet("**## Why do you want this role?** is a question.")
             bullet("**### …** is a subheading for help text or notes. It's never counted.")
             para("The app works out which heading level is the question automatically. If it guesses wrong, pick the level from the Questions menu in the toolbar.")
+        case .editing:
+            para("Start a line with - or 1. and a space to make a list. Wrapped lines line up under the item's text.")
+            example("""
+            - Built tools for researchers
+            - Ran two programs
+            \t- The second had 40 fellows
+            """)
+            bullet("**Return** starts the next item. Return on an empty item ends the list.")
+            bullet("**Tab** nests an item and **⇧Tab** brings it back out. Numbered lists renumber themselves.")
+            bullet("Turn lines into a list, or back, with Format › **Numbered List** (⇧⌘7) and **Bulleted List** (⇧⌘8).")
+            bullet("Lists stay plain Markdown: you see the same - and 1. that are in the file, that count toward limits, and that get pasted into the form.")
+            para("Finding and replacing")
+                .font(AppFont.ui(14, .bold))
+            bullet("**⌘F** (or ⌃F) finds text, highlights every match and shows how many there are. **⌘G** and **⇧⌘G** step through them.")
+            bullet("**⌥⌘F** finds and replaces, one at a time or **All** at once. ⌘Z undoes the whole replacement.")
+            bullet("**⇧⌘F** (Find All) selects every match.")
+            para("Text size")
+                .font(AppFont.ui(14, .bold))
+            bullet("**⌘+** and **⌘−** change the editor's text size, and **⌘0** puts it back.")
         case .limits:
             para("Put the limit in the question's heading, in brackets. A live count appears next to the heading and in the side panel.")
             example("""

@@ -75,7 +75,11 @@ enum PrintLayout {
             location = NSMaxRange(lineRange)
 
             guard let h = headingsByLine[lineRange.location] else {
-                out.append(NSAttributedString(string: line, attributes: bodyAttrs))
+                var attrs = bodyAttrs
+                if let item = MarkdownList.item(line) {
+                    attrs[.paragraphStyle] = ListStyle.paragraph(body, prefix: item.prefix, font: AppFont.ns(10.5))
+                }
+                out.append(NSAttributedString(string: line, attributes: attrs))
                 first = false
                 continue
             }

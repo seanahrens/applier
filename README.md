@@ -88,6 +88,9 @@ I've spent five years building tools for researchers...
 - Mark unfinished work: text starting with `??` needs a final review (orange), text starting
   with `!!` is a work in progress (red). Answers with final text get a green check, and draft
   text alongside a final answer isn't counted.
+- Lists work as you'd expect: start a line with `- ` or `1. `, Return continues the list, Tab
+  nests, numbers keep themselves in order, and wrapped lines stay indented. The file stays plain Markdown.
+- Find (⌘F), find and replace (⌥⌘F), and find all (⇧⌘F).
 - A document is named after its first line, and the file renames itself when you change it.
 - **Copy All** in the toolbar copies the whole application, ready to paste into the real form.
 - Everything is a plain Markdown file you own. Every change is saved automatically, and a
@@ -153,7 +156,7 @@ bundle and keep updated. Requires the Xcode command-line tools.
 Try a build as a brand-new user would (separate app ID, fresh settings, never touches your real
 Applier): `scripts/test-copy.sh`, and `scripts/test-copy.sh --clean` afterwards.
 
-Tests: `swiftc Sources/Parser.swift Sources/Templates.swift Sources/DebugLog.swift Sources/History.swift Sources/Updater.swift Tests/main.swift -o /tmp/applier-tests && /tmp/applier-tests`
+Tests: `swiftc Sources/Parser.swift Sources/Templates.swift Sources/DebugLog.swift Sources/History.swift Sources/Updater.swift Sources/Lists.swift Tests/main.swift -o /tmp/applier-tests && /tmp/applier-tests`
 
 The app's text uses the [Merriweather](https://fonts.google.com/specimen/Merriweather) typeface,
 under the SIL Open Font License (`Resources/Fonts/Merriweather-OFL.txt`).

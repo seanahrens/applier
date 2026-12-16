@@ -163,3 +163,55 @@ check(noDrafts.contains("## guidance") && !noDrafts.contains("rough note"), "sub
 check(noDrafts.contains("# Next") && !noDrafts.contains("all draft"), "single-line draft removed")
 check(Parser.parse(noDrafts, mode: 0).sections[0].chars == 13, "counts cover only final text")
 check(Parser.withoutDrafts("# Q\nNo drafts here.\n", mode: 0) == "# Q\nNo drafts here.\n", "no drafts: unchanged")
+
+// Lists: "|" marks the cursor or the two ends of the selection.
+func marked(_ s: String) -> (String, NSRange) {
+    let parts = s.components(separatedBy: "|")
+    let a = (parts[0] as NSString).length
+    return (parts.joined(), NSRange(location: a, length: parts.count > 2 ? (parts[1] as NSString).length : 0))
+}
+func list(_ input: String, _ expected: String?, _ name: String, _ f: (String, NSRange) -> MarkdownList.Edit?) {
+    let (text, sel) = marked(input)
+    let e = f(text, sel)
+    guard let expected else { return check(e == nil, "list: \(name)") }
+    guard let e else { return check(false, "list: \(name) (no edit)") }
+    let out = NSMutableString(string: (text as NSString).replacingCharacters(in: e.range, with: e.replacement))
+    if e.selection.length > 0 { out.insert("|", at: NSMaxRange(e.selection)) }
+    out.insert("|", at: e.selection.location)
+    check(out as String == expected, "list: \(name)" + (out as String == expected ? "" : " got \((out as String).debugDescription)"))
+}
+let ret = { MarkdownList.newline(in: $0, selection: $1) }
+let tab = { MarkdownList.indent(in: $0, selection: $1, outward: false) }
+let untab = { MarkdownList.indent(in: $0, selection: $1, outward: true) }
+let bullets = { MarkdownList.toggle(.bullet, in: $0, selection: $1) }
+let numbers = { MarkdownList.toggle(.numbered, in: $0, selection: $1) }
+list("# Q\n- one|\n\nnext", "# Q\n- one\n- |\n\nnext", "Return continues bullets", ret)
+list("* one|", "* one\n* |", "Return keeps the bullet's own character", ret)
+list("- one| two", "- one\n- |two", "Return splits an item", ret)
+list("- one |big| two", "- one \n- |two", "Return replaces a selection", ret)
+list("1. a|\n2. b\n3. c", "1. a\n2. |\n3. b\n4. c", "Return renumbers what follows", ret)
+list("9) a|", "9) a\n10) |", "Return past nine, with )", ret)
+list("- a\n- |", "- a\n|", "Return on an empty item ends the list", ret)
+list("- a\n\t- |", "- a\n- |", "Return on an empty nested item steps out", ret)
+list("1. a\n\t1. b\n\t2. |\n2. c", "1. a\n\t1. b\n2. |\n3. c", "stepping out renumbers", ret)
+list("|- a", nil, "Return before the marker is ordinary", ret)
+list("plain|", nil, "Return in plain text is ordinary", ret)
+list("-5 degrees|", nil, "a minus sign isn't a list", ret)
+list("**bold** x|", nil, "bold isn't a list", ret)
+list("---|", nil, "a rule isn't a list", ret)
+list("2024. A year|", nil, "a year isn't a list", ret)
+list("1. a\n2. b|\n3. c", "1. a\n\t1. b|\n2. c", "Tab nests and renumbers", tab)
+list("1. a\n\t1. b|\n2. c", "1. a\n2. b|\n3. c", "Shift-Tab undoes it", untab)
+list("|- a\n- b|\n- c", "|\t- a\n\t- b|\n- c", "Tab nests a selection", tab)
+list("- a\n    - b|", "- a\n- b|", "Shift-Tab takes off four spaces", untab)
+list("- a|", "- a|", "Shift-Tab at the edge changes nothing", untab)
+list("plain|", nil, "Tab in plain text is ordinary", tab)
+list("|one\ntwo|", "|- one\n- two|", "make bullets", bullets)
+list("|- one\n- two|", "|one\ntwo|", "remove bullets", bullets)
+list("|- one\n- two|", "|1. one\n2. two|", "bullets to numbers", numbers)
+list("|1. one\n2. two|", "|- one\n- two|", "numbers to bullets", bullets)
+list("# Q\n|", "# Q\n- |", "start a list on an empty line", bullets)
+list("|one\n\ntwo\n|# Q", "|1. one\n\n2. two|\n# Q", "numbers skip blank lines", numbers)
+list("# Q|", nil, "headings aren't made into lists", bullets)
+list("- 👍🏽|\n- 👍", "- 👍🏽\n- |\n- 👍", "emoji survive", ret)
+check(Parser.parse("# Q (50 chars)\n- one\n\t- two", mode: 0).sections[0].chars == 12, "list text is counted exactly as it's stored")
