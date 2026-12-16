@@ -179,6 +179,8 @@ struct ApplierApp: App {
         .defaultSize(width: 1000, height: 720)
         .commands {
             HistoryCommands()
+            FindCommands()
+            FormatCommands()
             CommandGroup(after: .saveItem) { SaveAsTemplateMenuItem() }
             CommandGroup(replacing: .printItem) { PrintMenuItem() }
             CommandGroup(after: .appInfo) { CheckForUpdatesMenuItem() }
@@ -219,6 +221,7 @@ struct ContentView: View {
     let fileURL: URL?
     @AppStorage("questionLevel") private var levelMode = 0
     @AppStorage("showSections") private var showInspector = true
+    @AppStorage(TextSize.key) private var textScale = 1.0
     @State private var jumpTo: Int?
     @State private var cursor = 0
     /// The question you're on: the one under the editor's reading line while you scroll,
@@ -247,7 +250,7 @@ struct ContentView: View {
     var body: some View {
         let parsed = Parser.parse(document.text, mode: levelMode)
         let templateUpdate = newerTemplate()
-        EditorView(text: $document.text, levelMode: levelMode, jumpTo: $jumpTo, cursor: $cursor,
+        EditorView(text: $document.text, levelMode: levelMode, scale: textScale, jumpTo: $jumpTo, cursor: $cursor,
                    focusSection: $focusSection, restoreText: $restoreText)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let (marker, item) = templateUpdate, preview == nil {
@@ -273,7 +276,7 @@ struct ContentView: View {
             .overlay(alignment: .topLeading) {
                 if document.text.isEmpty && preview == nil {
                     Text(placeholder)
-                        .font(AppFont.ui(15))
+                        .font(AppFont.ui(15 * textScale))
                         .foregroundStyle(.tertiary)
                         .padding(.leading, EditorView.inset.width + 5)
                         .padding(.top, EditorView.inset.height)
@@ -310,6 +313,9 @@ struct ContentView: View {
                 .inspectorColumnWidth(min: 220, ideal: 290, max: 440)
             }
             .focusedSceneValue(\.panelMode, $panelMode)
+            .onReceive(NotificationCenter.default.publisher(for: EditorFind.willUseEditor)) { note in
+                if let w = note.object as? NSWindow, w === window { preview = nil }
+            }
             .background(WindowAccessor(window: $window))
             .onAppear { history.documentURL = fileURL }
             .onChange(of: document.text) { _, _ in nameFromTitle(); scheduleRename() }
@@ -813,6 +819,7 @@ final class CountingTextView: NSTextView {
         didSet { if dividerRanges != oldValue { needsDisplay = true } }
     }
     static let dividerSpace: CGFloat = 28
+    var textScale: CGFloat = 1
 
     // MARK: Debug logging for the sporadic "click doesn't move the cursor" bug.
     private(set) var isTrackingMouse = false
@@ -821,6 +828,62 @@ final class CountingTextView: NSTextView {
     override func keyDown(with event: NSEvent) {
         keyPresses += 1
         super.keyDown(with: event)
+    }
+
+    /// Reaches the editor wherever the focus is in its window; passed on as ⌘F so the menu handles it.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if Self.isControlF(event),
+           let commandF = NSEvent.keyEvent(with: .keyDown, location: event.locationInWindow, modifierFlags: .command,
+                                           timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+                                           characters: "f", charactersIgnoringModifiers: "f",
+                                           isARepeat: false, keyCode: event.keyCode),
+           NSApp.mainMenu?.performKeyEquivalent(with: commandF) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    // MARK: Lists
+
+    override func insertNewline(_ sender: Any?) {
+        if !hasMarkedText(), let edit = MarkdownList.newline(in: string, selection: selectedRange()) { apply(edit) }
+        else { super.insertNewline(sender) }
+    }
+    override func insertTab(_ sender: Any?) {
+        if !changeListIndent(outward: false) { super.insertTab(sender) }
+    }
+    override func insertBacktab(_ sender: Any?) {
+        if !changeListIndent(outward: true) { super.insertBacktab(sender) }
+    }
+
+    /// False when the selection isn't in a list.
+    @discardableResult
+    func changeListIndent(outward: Bool) -> Bool {
+        guard !hasMarkedText(),
+              let edit = MarkdownList.indent(in: string, selection: selectedRange(), outward: outward) else { return false }
+        apply(edit)
+        return true
+    }
+
+    func toggleList(_ style: MarkdownList.Style) {
+        guard !hasMarkedText() else { return }
+        if let edit = MarkdownList.toggle(style, in: string, selection: selectedRange()) { apply(edit) } else { NSSound.beep() }
+    }
+
+    /// Makes a list change as one undo step, through the same path as typing.
+    private func apply(_ edit: MarkdownList.Edit) {
+        if edit.range.length > 0 || !edit.replacement.isEmpty {
+            breakUndoCoalescing()
+            // Undo runs this after it has put the text back, so the cursor returns to where it was.
+            let before = selectedRange()
+            undoManager?.registerUndo(withTarget: self) { tv in
+                if NSMaxRange(before) <= (tv.string as NSString).length { tv.setSelectedRange(before) }
+            }
+            guard shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
+            textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
+            didChangeText()
+            breakUndoCoalescing()
+        }
+        setSelectedRange(edit.selection)
+        scrollRangeToVisible(edit.selection)
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
@@ -936,7 +999,7 @@ final class CountingTextView: NSTextView {
         guard let lm = layoutManager, let storage = textStorage else { return }
         let length = storage.length
         let origin = textContainerOrigin
-        let badgeFont = AppFont.ns(11, .bold)
+        let badgeFont = AppFont.ns(11 * textScale, .bold)
 
         for s in sections where s.hasLimit {
             let r = s.headingRange
@@ -985,6 +1048,7 @@ struct WindowAccessor: NSViewRepresentable {
 struct EditorView: NSViewRepresentable {
     @Binding var text: String
     var levelMode: Int
+    var scale: CGFloat = 1
     @Binding var jumpTo: Int?
     @Binding var cursor: Int
     @Binding var focusSection: Int?
@@ -1020,7 +1084,7 @@ struct EditorView: NSViewRepresentable {
         tv.usesFindBar = true
         tv.isIncrementalSearchingEnabled = true
         tv.textContainerInset = Self.inset
-        tv.font = Coordinator.baseFont
+        tv.font = AppFont.ns(15 * scale)
         tv.linkTextAttributes = [
             .foregroundColor: NSColor.linkColor,
             .underlineStyle: NSUnderlineStyle.single.rawValue,
@@ -1058,7 +1122,7 @@ struct EditorView: NSViewRepresentable {
             tv.string = text
             c.remember(text)
         }
-        if c.styledText != text || c.styledMode != levelMode {
+        if c.styledText != text || c.styledMode != levelMode || c.styledScale != scale {
             c.restyle()
         }
         if let t = restoreText {
@@ -1095,13 +1159,13 @@ struct EditorView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
-        static let baseFont = AppFont.ns(15)
         static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
         var parent: EditorView
         weak var textView: CountingTextView?
         var styledText: String?
         var styledMode = -1
+        var styledScale: CGFloat = 1
         var handledJump: Int?
         /// Hashes of the last few texts this editor handed to the document.
         private var pushedHashes: [Int] = []
@@ -1215,11 +1279,15 @@ struct EditorView: NSViewRepresentable {
             let parsed = Parser.parse(text, mode: parent.levelMode)
             styledText = text
             styledMode = parent.levelMode
+            let scale = parent.scale
+            styledScale = scale
+            let baseFont = AppFont.ns(15 * scale)
+            tv.textScale = scale
 
             let para = NSMutableParagraphStyle()
             para.lineSpacing = 3
             let base: [NSAttributedString.Key: Any] = [
-                .font: Self.baseFont, .foregroundColor: NSColor.textColor, .paragraphStyle: para,
+                .font: baseFont, .foregroundColor: NSColor.textColor, .paragraphStyle: para,
             ]
 
             storage.beginEditing()
@@ -1229,11 +1297,11 @@ struct EditorView: NSViewRepresentable {
                 let font: NSFont
                 let color: NSColor
                 if h.level == q {
-                    font = AppFont.ns(18, .bold); color = .textColor
+                    font = AppFont.ns(18 * scale, .bold); color = .textColor
                 } else if h.level > q {
-                    font = AppFont.ns(14, .semibold); color = .secondaryLabelColor
+                    font = AppFont.ns(14 * scale, .semibold); color = .secondaryLabelColor
                 } else {
-                    font = AppFont.ns(26, .heavy); color = .textColor
+                    font = AppFont.ns(26 * scale, .heavy); color = .textColor
                 }
                 storage.addAttributes([.font: font, .foregroundColor: color], range: h.lineRange)
                 if h.level < q {
@@ -1244,6 +1312,14 @@ struct EditorView: NSViewRepresentable {
                     storage.addAttribute(.paragraphStyle, value: p, range: h.lineRange)
                 }
             }
+            // List items: wrapped lines line up under the item's text, not under its bullet.
+            MarkdownList.pattern.enumerateMatches(in: text, range: NSRange(location: 0, length: storage.length)) { match, _, _ in
+                guard let match else { return }
+                let prefix = (text as NSString).substring(with: match.range)
+                let p = ListStyle.paragraph(para, prefix: prefix, font: baseFont)
+                storage.addAttribute(.paragraphStyle, value: p, range: (text as NSString).lineRange(for: match.range))
+                storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: match.range(at: 2))
+            }
             // Draft markers (!! / ??) in red or orange.
             for s in parsed.sections {
                 // Draft text that isn't counted (the answer has final text too) is dimmed.
@@ -1252,13 +1328,13 @@ struct EditorView: NSViewRepresentable {
                 }
                 for m in s.markers where NSMaxRange(m.range) <= storage.length {
                     storage.addAttributes([.foregroundColor: m.kind == .wip ? NSColor.systemRed : NSColor.systemOrange,
-                                           .font: AppFont.ns(15, .heavy)], range: m.range)
+                                           .font: AppFont.ns(15 * scale, .heavy)], range: m.range)
                 }
             }
             // The template note on the first line is bookkeeping: keep it quiet.
             if let (_, r) = TemplateMarker.find(in: text) {
                 storage.addAttributes([.foregroundColor: NSColor.tertiaryLabelColor,
-                                       .font: AppFont.ns(11)], range: r)
+                                       .font: AppFont.ns(11 * scale)], range: r)
             }
             // Linkify URLs (and bare domains like example.com). Display only: the file stays plain text.
             if let detector = Self.linkDetector {
